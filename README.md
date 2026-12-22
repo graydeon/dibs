@@ -88,7 +88,7 @@ None is needed. The CPU cap defaults to the thread count minus 2 (at least 1), a
 
 An agent calling `dibs run` in the foreground blocks until the job ends and then gets its output and exit code, within whatever tool timeout it has.
 
-For Claude Code, `claude-hook.py` is an example PreToolUse hook. It denies any `dibs run` that is not a background Bash call and tells the agent to re-issue it with `run_in_background: true`. Claude Code re-invokes the agent when a background command exits, so the job's full output arrives as its next message, with no polling and no tool timeout. Add it to `~/.claude/settings.json`:
+For Claude Code, `claude-hook.py` is an example PreToolUse hook. It rewrites any `dibs run` that is not a background Bash call to use `run_in_background: true`, without granting permission. Claude Code re-invokes the agent when a background command exits, so the job's full output arrives as its next message, with no polling and no tool timeout. Add it to `~/.claude/settings.json`:
 
 ```json
 {

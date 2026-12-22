@@ -3,7 +3,8 @@
 
 A background command re-invokes the agent when it exits, so the job's output and
 exit code come back into the same thread as its next message. A foreground call
-would block the turn and hit the Bash timeout. Deny never grants permission.
+would block the turn and hit the Bash timeout, so a foreground call is rewritten to
+a background one. The rewrite never grants permission.
 """
 import json, re, sys
 
@@ -14,10 +15,10 @@ t = e.get("tool_input") or {}
 cmd = re.sub(r"'[^']*'|\"(\\.|[^\"\\])*\"", "''", t.get("command", ""))
 if (e.get("tool_name") == "Bash" and not t.get("run_in_background")
         and re.search(r"(^|[;&|(`]|\n)\s*(\S*/)?dibs\s+run\b", cmd, re.M)):
+    # No permissionDecision: normal permission rules still judge the rewritten call.
     print(json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse",
-        "permissionDecision": "deny",
-        "permissionDecisionReason": "dibs run must be started with run_in_background: true. "
-            "Re-issue the same command that way. Do not poll or tail it: when it exits you are "
-            "re-invoked automatically with its full output and exit code.",
+        "updatedInput": {**t, "run_in_background": True},
+        "additionalContext": "dibs run was moved to the background. Do not poll or tail it: "
+            "when it exits you are re-invoked automatically with its full output and exit code.",
     }}))
