@@ -226,6 +226,15 @@ class SchedTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual("--expand-environment=no" in cmd, expected)
             self.assertEqual(cmd[-3:], ["--", "echo", "$HOME"])
 
+    def test_reserve_is_a_share_of_the_containers_ram(self):
+        # In LXC /proc/meminfo is the container's, while sysconf reports the host's RAM.
+        fake = "MemTotal:        6291456 kB\nMemFree:         5000000 kB\nMemAvailable:    5767168 kB\n"
+        fresh = importlib.util.module_from_spec(importlib.util.spec_from_loader("dibs", _loader))
+        with mock.patch("builtins.open", mock.mock_open(read_data=fake)):
+            _loader.exec_module(fresh)
+            self.assertEqual(fresh.MEM_RESERVE, 6 * GiB // 10)
+            self.assertEqual(fresh.mem_available(), 5632 << 20)
+
     def test_8_config(self):
         cfg = os.path.join(self.tmp.name, "config.toml")
         with open(cfg, "w") as f:

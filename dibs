@@ -18,11 +18,20 @@ Settings: ~/.config/dibs/config.toml (see config.example.toml).
 """
 import argparse, asyncio, json, os, re, signal, subprocess, sys, time, tomllib
 
+
+def meminfo(key):
+    with open("/proc/meminfo") as f:
+        for line in f:
+            if line.startswith(key + ":"):
+                return int(line.split()[1]) * 1024
+    return 0
+
+
 SOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "dibs.sock")
 LOG = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "dibsq", "jobs.jsonl")
 CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "dibs", "config.toml")
 CPU_CAP = max(1, os.cpu_count() - 2)  # 2 threads kept for the desktop and untracked work
-MEM_RESERVE = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 10  # 10% of RAM: scales with the machine
+MEM_RESERVE = meminfo("MemTotal") // 10  # 10% of RAM. Not sysconf: inside LXC that is the host's RAM
 SHORT_MAX = 15 * 60
 AGE_PROMOTE = 30 * 60        # long job waiting this long is scheduled as short
 FREEZE_AFTER = 20            # seconds a short job waits for CPU before a long job is frozen
@@ -51,11 +60,7 @@ def human(sec):
 
 
 def mem_available():
-    with open("/proc/meminfo") as f:
-        for line in f:
-            if line.startswith("MemAvailable:"):
-                return int(line.split()[1]) * 1024
-    return 0
+    return meminfo("MemAvailable")
 
 
 def positive_int(v):
