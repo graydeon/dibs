@@ -136,7 +136,8 @@ class Sched:
         for j in self.jobs.values():
             if j.state == "frozen":
                 user_systemctl("thaw", j.unit + ".scope")
-        os.unlink(SOCK)
+        if os.path.exists(SOCK):
+            os.unlink(SOCK)
         os._exit(0)  # not sys.exit: that would run the client() cleanups and stop every job
 
     def log(self, job, event, **kw):
@@ -286,7 +287,12 @@ async def daemon():
     bus = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "bus")
     if not os.path.exists(bus):
         sys.exit(f"dibsd: no user D-Bus at {bus}; install dbus-user-session and run 'systemctl --user daemon-reload && systemctl --user start dbus.socket' (dibs needs it to freeze and stop jobs)")
-    if os.path.exists(SOCK):
+    try:
+        await asyncio.open_unix_connection(SOCK)
+        sys.exit(f"dibsd: already running on {SOCK}")
+    except FileNotFoundError:
+        pass
+    except ConnectionRefusedError:   # left by a daemon that crashed
         os.unlink(SOCK)
     s = Sched()
     s.recover()

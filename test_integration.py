@@ -257,6 +257,18 @@ class IntegrationTests(unittest.TestCase):
         p = self.run_job(inner + "yes | head -n 1; exit ${PIPESTATUS[0]}")
         self.assertEqual((p.communicate(timeout=20)[0], p.returncode), ("y\n", 141))
 
+    def test_second_daemon_leaves_the_first_alone(self):
+        second = self.dibs("daemon")
+        _, err = second.communicate(timeout=10)
+        self.assertEqual(second.returncode, 1)
+        self.assertIn("already running", err)
+        self.assertEqual(self.jobs(), {})
+
+    def test_daemon_stops_when_its_socket_is_gone(self):
+        os.unlink(self.path("sock"))
+        self.daemon.terminate()
+        self.assertEqual(self.daemon.wait(10), 0)
+
     def test_events_are_logged(self):
         self.run_job("exit 7").communicate(timeout=20)
         self.until(lambda: self.jobs() == {}, "job is gone")
