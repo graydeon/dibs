@@ -1,0 +1,38 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Syntax
+        run: |
+          python3 -m py_compile dibs *.py
+          bash -n install.sh
+      - name: Lint
+        run: |
+          pipx run ruff==0.17.7 check dibs *.py
+          shellcheck install.sh
+
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Start a systemd user session, for the end-to-end tests
+        run: |
+          sudo systemctl start "user@$(id -u)"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+      - name: Tests
+        run: python -W error::DeprecationWarning -m unittest -v
