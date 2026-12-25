@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Unit tests for dibs scheduler logic. No daemon, no systemd: everything mocked."""
 import asyncio
+import contextlib
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
+import resource
 import tempfile
 import unittest
 from unittest import mock
@@ -210,6 +213,31 @@ class SchedTests(unittest.IsolatedAsyncioTestCase):
         self.now += 1000
         await self.sched.tick()
         self.assertTrue(slow.long)
+
+    async def test_full_disk_does_not_stop_the_scheduler(self):
+        long = self.add(4, est=3600, state="running", started=self.now)
+        short = self.add(4)
+        self.now += dibs.FREEZE_AFTER + 1
+        with mock.patch.object(dibs, "LOG", "/dev/full"), contextlib.redirect_stderr(io.StringIO()) as err:
+            await self.sched.tick()
+            await self.sched.tick()
+        self.assertEqual((long.state, short.state), ("frozen", "granted"))
+        self.assertIn(f"frozen of job {long.id} not logged", err.getvalue())
+
+    def test_disk_filling_mid_line_leaves_no_partial_line(self):
+        j = self.add(1)
+        self.sched.log(j, "submitted")
+        size = os.path.getsize(dibs.LOG)
+        limit = resource.getrlimit(resource.RLIMIT_FSIZE)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (size + 10, limit[1]))  # stands in for the last free bytes
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.sched.log(j, "granted")
+        finally:
+            resource.setrlimit(resource.RLIMIT_FSIZE, limit)
+        self.sched.log(j, "started")
+        with open(dibs.LOG) as f:
+            self.assertEqual([json.loads(ln)["event"] for ln in f], ["submitted", "started"])
 
     def test_recover_thaws_and_skips_used_ids(self):
         listing = "dibs-7.scope loaded active running make\ndibs-12.scope loaded active running make\n"
