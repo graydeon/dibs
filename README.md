@@ -60,6 +60,26 @@ systemctl --user disable --now dibsd; rm -f ~/.local/bin/dibs ~/.config/systemd/
 
 Running jobs finish. The job log (`~/.local/state/dibsq`) and your config (`~/.config/dibs`) are left in place; delete them if you do not want them.
 
+## See the difference
+
+`demo.py` starts four fake builds at once, each with one busy process per CPU, and keeps timing a small fixed task that stands in for a desktop app reacting to a key press. From a clone, with dibs installed:
+
+```bash
+./demo.py raw     # before: all four at once. Expect the machine to feel slow for a while
+./demo.py dibs    # after: the same four through dibs run
+```
+
+On a clean 4-CPU Debian 13 VM, where the default cap is 2:
+
+```
+raw: 4 builds x 4 processes on 4 CPUs, done in 14s
+  small task: 14 ms idle, 54 ms typical, 74 ms at worst (95th percentile)
+dibs: 4 builds x 4 processes on 4 CPUs, done in 42s
+  small task: 15 ms idle, 29 ms typical, 39 ms at worst (95th percentile)
+```
+
+The small task is about twice as fast under dibs. The price is throughput: the builds only get the capped CPUs, so here they took three times as long. The default cap leaves 2 threads free, which is half of a 4-CPU machine but an eighth of a 16-CPU one.
+
 ## Usage
 
 ```bash
