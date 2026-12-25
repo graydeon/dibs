@@ -10,9 +10,13 @@ import json, re, sys
 
 e = json.load(sys.stdin)
 t = e.get("tool_input") or {}
-# Drop quoted text so `grep "dibs run"` or a heredoc mention is not a call; then match
-# dibs run only in command position (line start or after ; & | && || ( `).
-cmd = re.sub(r"'[^']*'|\"(\\.|[^\"\\])*\"", "''", t.get("command", ""))
+# Drop heredoc bodies, unless a shell runs them, then quoted text, so that text which only
+# mentions dibs run is not a call. Then match dibs run in command position (line start or
+# after ; & | && || ( `).
+HEREDOC = re.compile(r"""^(.*(?<!<)<<-?[ \t]*(["']?)([\w.-]+)\2.*)\n(?:.*\n)*?[ \t]*\3[ \t]*$""", re.M)
+SHELL = re.compile(r"(^|[;&|(])\s*(\S*/)?(ba|da|z)?sh\b[^;&|]*<<")
+cmd = HEREDOC.sub(lambda m: m[0] if SHELL.search(m[1]) else m[1], t.get("command", ""))
+cmd = re.sub(r"'[^']*'|\"(\\.|[^\"\\])*\"", "''", cmd)
 if (e.get("tool_name") == "Bash" and not t.get("run_in_background")
         and re.search(r"(^|[;&|(`]|\n)\s*(\S*/)?dibs\s+run\b", cmd, re.M)):
     # No permissionDecision: normal permission rules still judge the rewritten call.
