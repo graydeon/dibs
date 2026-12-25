@@ -211,6 +211,14 @@ class SchedTests(unittest.IsolatedAsyncioTestCase):
         await self.sched.tick()
         self.assertTrue(slow.long)
 
+    def test_recover_thaws_and_skips_used_ids(self):
+        listing = "dibs-7.scope loaded active running make\ndibs-12.scope loaded active running make\n"
+        with mock.patch.object(dibs.subprocess, "run", return_value=mock.Mock(stdout=listing)):
+            self.sched.recover()
+        self.assertEqual([c.args for c in self.ctl.mock_calls],
+                         [("thaw", "dibs-7.scope"), ("thaw", "dibs-12.scope")])
+        self.assertEqual(self.sched.next_id, 13)
+
     def test_scope_cmd_old_and_new_systemd(self):
         for usage, expected in (("--expand-environment=BOOL", True), ("--scope", False)):
             with mock.patch.object(dibs.subprocess, "run", return_value=mock.Mock(stdout=usage)):

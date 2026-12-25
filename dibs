@@ -28,6 +28,7 @@ AGE_PROMOTE = 30 * 60        # long job waiting this long is scheduled as short
 FREEZE_AFTER = 20            # seconds a short job waits for CPU before a long job is frozen
 FREEZE_BUDGET = 60 * 60      # a job is never frozen for more than this in total
 TICK = 2
+UNIT = "dibs"                # jobs run in UNIT-<id>.scope
 
 
 def parse_dur(s):
@@ -95,7 +96,7 @@ class Job:
         self.long = req["long"] or self.est > SHORT_MAX
         self.label, self.cmd, self.cwd = req["label"], req["cmd"], req["cwd"]
         self.submitted, self.started = time.time(), None
-        self.unit, self.state = f"dibs-{jid}", "queued"
+        self.unit, self.state = f"{UNIT}-{jid}", "queued"
         self.frozen_since, self.frozen_total = None, 0.0
 
     def short_now(self):
@@ -116,6 +117,21 @@ class Sched:
     def __init__(self):
         self.jobs, self.next_id = {}, 1
         os.makedirs(os.path.dirname(LOG), exist_ok=True)
+
+    def recover(self):
+        """Jobs outlive a daemon that died. Thaw them, since nobody else will, and number new jobs
+        after them: a reused scope name would fail the new job and stop the old one."""
+        out = subprocess.run(["systemctl", "--user", "list-units", "--plain", "--no-legend", f"{UNIT}-*.scope"],
+                             capture_output=True, text=True).stdout
+        for jid in re.findall(rf"^{UNIT}-(\d+)\.scope", out, re.M):
+            user_systemctl("thaw", f"{UNIT}-{jid}.scope")
+            self.next_id = max(self.next_id, int(jid) + 1)
+
+    def shutdown(self):
+        for j in self.jobs.values():
+            if j.state == "frozen":
+                user_systemctl("thaw", j.unit + ".scope")
+        os._exit(0)  # not sys.exit: that would run the client() cleanups and stop every job
 
     def log(self, job, event, **kw):
         with open(LOG, "a") as f:
@@ -241,6 +257,8 @@ async def daemon():
     if os.path.exists(SOCK):
         os.unlink(SOCK)
     s = Sched()
+    s.recover()
+    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, s.shutdown)
     server = await asyncio.start_unix_server(s.client, SOCK)
     os.chmod(SOCK, 0o600)
     async with server:
@@ -309,8 +327,11 @@ async def run(a):
     notes = asyncio.create_task(drain_notes(reader))
     code = await proc.wait()
     notes.cancel()
-    writer.write((json.dumps({"op": "done", "code": code}) + "\n").encode())
-    await writer.drain()
+    try:
+        writer.write((json.dumps({"op": "done", "code": code}) + "\n").encode())
+        await writer.drain()
+    except ConnectionError:
+        pass  # the scheduler restarted meanwhile; CMD's exit code still counts
     writer.close()
     say(f"exit {code} after {human(time.time() - t0)} total")
     sys.exit(code if code >= 0 else 128 - code)
