@@ -2,6 +2,8 @@
 
 # dibs: a turn-based queue for heavy jobs on one machine
 
+**Linux with systemd only.** It does not run on macOS, Windows or distributions without systemd; see [Requirements](#requirements).
+
 AI agents and scripts happily start five `make -j16` at the same time and freeze the desktop. `dibs run` makes heavy commands (builds, test suites, video exports) wait for a license and run inside a capped systemd scope, so they take turns instead of all starting at once. Short jobs go first, and the machine stays usable.
 
 If you only need a queue for shell commands, pueue and task-spooler are mature and worth a look. dibs is for one machine shared by people and agents: it caps each job's CPU and memory with cgroups, runs short jobs first, freezes a long job so a short one can get through, and its example hook keeps an agent from blocking on a foreground job.
@@ -46,7 +48,17 @@ systemctl --user enable --now dibsd
 dibs run --est 1m --cpus 1 --mem 512M -- echo ok
 ```
 
+To update, run the installer again. Running jobs survive the daemon restart; queued ones exit 1 and have to be submitted again. When updating from v0.1.0, wait until `dibs ls` says `idle`: its running jobs lose their exit code.
+
 On a machine without a desktop login, run `loginctl enable-linger` once so the user session (and the daemon) keeps running.
+
+### Uninstall
+
+```bash
+systemctl --user disable --now dibsd; rm -f ~/.local/bin/dibs ~/.config/systemd/user/dibsd.service; systemctl --user daemon-reload
+```
+
+Running jobs finish. The job log (`~/.local/state/dibsq`) and your config (`~/.config/dibs`) are left in place; delete them if you do not want them.
 
 ## Usage
 
@@ -67,6 +79,8 @@ dibs run --help          # shows this machine's CPU cap
 `dibs run` holds a ticket open with the daemon, waits for its license, then runs the command itself inside `dibs-<id>.scope` with `CPUQuota` set to the CPUs requested, `MemoryHigh` to the memory requested and `MemoryMax` to 1.5 times that. Stdout, stderr and the exit code are the command's own, so whatever called `dibs run` gets the result directly. dibs's own status lines go to stderr with the prefix `[dibs]`.
 
 When the command exits, anything it left running in its scope is stopped. If the client dies (Ctrl-C, killed, terminal closed), the daemon stops its scope, thawing it first if frozen, and frees the license.
+
+If the daemon stops or crashes, running commands carry on, and `dibs run` still returns their output and exit code. Frozen ones are thawed when the daemon stops, or when it starts again after a crash. The restarted daemon does not count these leftover jobs against the CPU cap. Jobs still in the queue exit 1 without running.
 
 ## Policy
 
@@ -104,11 +118,12 @@ For Claude Code, `claude-hook.py` is an example PreToolUse hook. It rewrites any
 
 - It only governs jobs started through `dibs run`. Other processes are invisible to it, apart from the live memory check.
 - One machine. It is not a cluster scheduler.
+- Memory is checked against what is free at the moment of the grant. Jobs granted seconds apart can together ask for more than the machine has, because the first has not allocated its share yet. Each is still held to its own `MemoryMax`.
 - A job that asks for more memory than the machine can spare above the reserve waits until that much is free.
 
 ## Tests
 
-`python3 -m unittest test_dibs` checks the scheduler decisions without a daemon or systemd.
+`python3 -m unittest` runs everything, in about 15 seconds. `test_dibs.py` checks the scheduler decisions with systemd mocked. `test_integration.py` runs a private daemon with real clients and scopes; it uses its own socket and scope names, so an installed dibsd is not touched, and it is skipped where there is no systemd user session.
 
 Also by me: [homenet](https://github.com/graydeon/homenet) · [sbx](https://github.com/graydeon/sbx) · [Mousa](https://github.com/graydeon/mousa)
 
