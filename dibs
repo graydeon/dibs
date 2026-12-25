@@ -296,6 +296,7 @@ async def run(a):
     def stop(*_):
         if proc and proc.returncode is None:
             proc.terminate()
+            user_systemctl("thaw", unit + ".scope")  # a frozen CMD cannot act on the signal
         else:
             os._exit(130)
 
