@@ -164,9 +164,11 @@ class Sched:
     def mem_held(self):
         return sum(j.mem for j in self.jobs.values() if j.state in ("granted", "running", "frozen"))
 
+    def mem_fits(self, job):
+        return mem_available() - job.mem >= MEM_RESERVE
+
     def fits(self, job):
-        return (self.cpu_used() + job.cpus <= CPU_CAP
-                and mem_available() - job.mem >= MEM_RESERVE)
+        return self.cpu_used() + job.cpus <= CPU_CAP and self.mem_fits(job)
 
     async def tick(self):
         now = time.time()
@@ -177,8 +179,9 @@ class Sched:
                 self.log(j, "demoted")
         queued = sorted((j for j in self.jobs.values() if j.state == "queued"),
                         key=lambda j: (not j.short_now(), j.submitted))
-        short_waiting = [j for j in queued if j.short_now()]
-        # Thaw frozen jobs first when no short job is waiting, or when they fit anyway.
+        # Thaw frozen jobs first, unless a short job is waiting for their CPU. One that waits for memory
+        # gains nothing from them: a frozen job keeps its RAM.
+        short_waiting = any(j.short_now() and self.mem_fits(j) for j in queued)
         for j in sorted((j for j in self.jobs.values() if j.state == "frozen"), key=lambda j: j.started):
             over_budget = j.frozen_total + now - j.frozen_since > FREEZE_BUDGET
             if over_budget or (self.cpu_used() + j.cpus <= CPU_CAP and not short_waiting):
@@ -194,7 +197,7 @@ class Sched:
                 break
         # Sideline: free CPU for a short job stuck behind long work.
         stuck = [j for j in queued if j.state == "queued" and j.short_now()
-                 and now - j.submitted > FREEZE_AFTER and mem_available() - j.mem >= MEM_RESERVE]
+                 and now - j.submitted > FREEZE_AFTER and self.mem_fits(j)]
         if stuck:
             need = stuck[0].cpus - (CPU_CAP - self.cpu_used())
             victims = sorted((v for v in self.jobs.values() if v.state == "running" and v.long

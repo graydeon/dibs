@@ -109,7 +109,7 @@ The timings below are the defaults; see Config.
 - Capacity is counted from what jobs request, not measured load. Running jobs together may request up to the CPU cap. A job is also only granted if `MemAvailable` minus its request stays at or above the memory reserve.
 - Short lane: `--est` up to 15m. Short jobs go first. A long job that has waited 30m counts as short.
 - A job that runs past 1.5 times its estimate plus 2m moves to the long lane, and the client prints a note.
-- Freezing: if a short job has waited 20s for CPU, the newest running long job is frozen with the cgroup freezer. Its memory stays allocated. It is thawed when no short job is waiting. A job is never frozen for more than 60m in total.
+- Freezing: if a short job has waited 20s for CPU, the newest running long job is frozen with the cgroup freezer. Its memory stays allocated. It is thawed when no short job is waiting for CPU; one that waits for memory does not count, since freezing frees none. A job is never frozen for more than 60m in total.
 - Backfill: smaller jobs further down the queue may start ahead of a bigger head job, until the head has waited 10m. If nothing is running they may still start, because then the head is waiting for memory that dibs does not control.
 
 Every event is logged as one JSON line to `~/.local/state/dibsq/jobs.jsonl`. If that write fails, for example on a full disk, the line is lost and the daemon says so on stderr (`journalctl --user -u dibsd`); jobs are not affected.

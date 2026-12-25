@@ -151,6 +151,22 @@ class SchedTests(unittest.IsolatedAsyncioTestCase):
         await self.sched.tick()
         self.assertEqual(l2.state, "running")
 
+    async def test_5b_short_job_waiting_for_memory_does_not_keep_a_job_frozen(self):
+        l = self.add(4, est=3600, state="frozen", started=self.now)
+        l.frozen_since = self.now
+        self.avail = 8 * GiB
+        s = self.add(4, mem=4 * GiB)
+        self.now += dibs.FREEZE_AFTER + 1
+        await self.sched.tick()
+        self.assertEqual((l.state, s.state), ("running", "queued"))
+        await self.sched.tick()
+        self.assertEqual(l.state, "running")  # and it is not frozen again while memory is short
+        self.avail = 64 * GiB  # now only CPU is missing
+        await self.sched.tick()
+        self.assertEqual((l.state, s.state), ("frozen", "queued"))
+        await self.sched.tick()
+        self.assertEqual((l.state, s.state), ("frozen", "granted"))
+
     async def test_6_freeze_budget(self):
         self.add(2, est=3600, state="running", started=self.now)
         l2 = self.add(2, est=3600, state="frozen", started=self.now)
