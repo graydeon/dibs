@@ -92,6 +92,7 @@ dibs run --help          # shows this machine's CPU cap
 - `--est` is the expected runtime (`90s`, `10m`, `2h`). `--cpus` and `--mem` are what the job reserves and is capped to. Defaults: `--est 10m --cpus 4 --mem 4G` (`--cpus` defaults to the cap if that is below 4, `--mem` to half the RAM if that is below 4G). The numbers above suit a 16-thread, 32 GB machine; more CPUs than the cap or more memory than the machine can grant is an error.
 - `--long` puts the job in the long lane whatever its estimate. `--label` names it in `dibs ls`.
 - A single quoted argument runs through `bash -c`.
+- A `dibs run` inside a job does not queue again: it runs at once, under the outer job's license and caps.
 - Do not queue long-running servers. Run those as their own units.
 
 ## How results come back

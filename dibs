@@ -317,6 +317,15 @@ async def run(a):
         sys.exit("dibs run: nothing to run")
     if len(cmd) == 1 and " " in cmd[0]:
         cmd = ["bash", "-c", cmd[0]]
+    with open("/proc/self/cgroup") as f:
+        nested = re.search(rf"/({UNIT}-\d+)\.scope", f.read())
+    if nested:   # queued, it could only wait for its own parent, or get it frozen and itself with it
+        say(f"already inside {nested[1]}; running under its license and caps")
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)   # Python ignores it, and CMD would inherit that
+        try:
+            os.execvp(cmd[0], cmd)
+        except OSError as e:
+            sys.exit(f"dibs run: {cmd[0]}: {e.strerror}")
     try:
         reader, writer = await asyncio.open_unix_connection(SOCK)
     except OSError:

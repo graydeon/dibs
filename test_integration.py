@@ -245,6 +245,18 @@ class IntegrationTests(unittest.TestCase):
         _, err = p.communicate(timeout=20)
         self.assertEqual(p.returncode, 7, err)
 
+    def test_nested_run_uses_the_outer_jobs_license(self):
+        # The outer job holds the only CPU. Queued, the inner one would get it frozen, itself included.
+        inner = f"{sys.executable} {self.shim} run --est 1m --cpus 1 --mem 64M -- "
+        p = self.run_job(inner + "'echo inner; exit 4'", "--long")
+        out, err = p.communicate(timeout=20)
+        self.assertEqual((p.returncode, out), (4, "inner\n"), err)
+        _, err = self.run_job(inner + "/no/such/program x").communicate(timeout=20)
+        self.assertNotIn("Traceback", err)
+        # SIGPIPE must end CMD as it does outside dibs, although Python ignores it.
+        p = self.run_job(inner + "yes | head -n 1; exit ${PIPESTATUS[0]}")
+        self.assertEqual((p.communicate(timeout=20)[0], p.returncode), ("y\n", 141))
+
     def test_events_are_logged(self):
         self.run_job("exit 7").communicate(timeout=20)
         self.until(lambda: self.jobs() == {}, "job is gone")
