@@ -269,6 +269,17 @@ class IntegrationTests(unittest.TestCase):
         self.daemon.terminate()
         self.assertEqual(self.daemon.wait(10), 0)
 
+    def test_single_argument_is_a_program_or_shell_text(self):
+        prog = self.path("a program")
+        with open(prog, "w") as f:
+            f.write("#!/bin/sh\necho hi\n")
+        os.chmod(prog, 0o755)
+        for arg, want in ((prog, "hi\n"), ("echo;echo", "\n\n"), ("echo a b", "a b\n"), ("true", "")):
+            with self.subTest(arg=arg):
+                p = self.dibs("run", "--est", "1m", "--cpus", "1", "--mem", "64M", "--", arg)
+                out, err = p.communicate(timeout=20)
+                self.assertEqual((p.returncode, out), (0, want), err)
+
     def test_events_are_logged(self):
         self.run_job("exit 7").communicate(timeout=20)
         self.until(lambda: self.jobs() == {}, "job is gone")

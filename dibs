@@ -16,7 +16,7 @@ running long job is frozen (cgroup freezer, RAM kept) and thawed once the short
 work is through. A long job that has waited age_promote counts as short.
 Settings: ~/.config/dibs/config.toml (see config.example.toml).
 """
-import argparse, asyncio, json, os, re, signal, subprocess, sys, time, tomllib
+import argparse, asyncio, json, os, re, shutil, signal, subprocess, sys, time, tomllib
 
 
 def meminfo(key):
@@ -321,7 +321,7 @@ async def run(a):
     cmd = a.cmd[1:] if a.cmd[:1] == ["--"] else a.cmd
     if not cmd:
         sys.exit("dibs run: nothing to run")
-    if len(cmd) == 1 and " " in cmd[0]:
+    if len(cmd) == 1 and not shutil.which(cmd[0]):   # not a program, so shell text
         cmd = ["bash", "-c", cmd[0]]
     with open("/proc/self/cgroup") as f:
         nested = re.search(rf"/({UNIT}-\d+)\.scope", f.read())
