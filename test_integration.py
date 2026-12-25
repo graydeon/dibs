@@ -156,6 +156,24 @@ class IntegrationTests(unittest.TestCase):
         long.communicate(timeout=10)
         self.assertEqual(long.returncode, 5)
 
+    def test_nohup_job_survives_hangup(self):
+        for nohup, codes in (((), (129, 143)), (("nohup",), (7,))):
+            with self.subTest(nohup=nohup):
+                up, go = self.path("up" + "".join(nohup)), self.path("go" + "".join(nohup))
+                p = subprocess.Popen([*nohup, sys.executable, self.shim, "run", "--est", "1m", "--cpus", "1", "--mem", "64M",
+                                      "--", "bash", "-c", f"touch {up}; while [ ! -e {go} ]; do sleep 0.1; done; exit 7"],
+                                     env=self.env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     start_new_session=True)
+                self.procs.append(p)
+                self.until(lambda: os.path.exists(up), "job runs")
+                os.killpg(p.pid, signal.SIGHUP)  # what a closing terminal does: client and CMD both get it
+                if nohup:
+                    time.sleep(1)
+                    self.assertIsNone(p.poll())
+                    open(go, "w").close()
+                _, err = p.communicate(timeout=20)
+                self.assertIn(p.returncode, codes, err)
+
     def test_running_job_survives_daemon_restart(self):
         p = self.run_job(f"while [ ! -e {self.path('go')} ]; do sleep 0.1; done; exit 7")
         self.until(lambda: self.jobs() == {"bash": "running"} and self.scope(1, "ActiveState") == "active", "job runs")

@@ -350,6 +350,8 @@ async def run(a):
 
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        if sig == signal.SIGHUP and signal.getsignal(sig) == signal.SIG_IGN:
+            continue   # nohup: CMD inherits the ignored signal too
         loop.add_signal_handler(sig, stop)
     await inbox()
     if proc is None:

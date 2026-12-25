@@ -98,7 +98,7 @@ dibs run --help          # shows this machine's CPU cap
 
 `dibs run` holds a ticket open with the daemon, waits for its license, then runs the command itself inside `dibs-<id>.scope` with `CPUQuota` set to the CPUs requested, `MemoryHigh` to the memory requested and `MemoryMax` to 1.5 times that. Stdout, stderr and the exit code are the command's own, so whatever called `dibs run` gets the result directly. dibs's own status lines go to stderr with the prefix `[dibs]`.
 
-When the command exits, anything it left running in its scope is stopped. If the client dies (Ctrl-C, killed, terminal closed), the daemon stops its scope, thawing it first if frozen, and frees the license.
+When the command exits, anything it left running in its scope is stopped. If the client dies (Ctrl-C, killed, terminal closed), the daemon stops its scope, thawing it first if frozen, and frees the license. To let a job outlive its terminal, start it with `nohup dibs run ... &`.
 
 If the daemon stops or crashes, running commands carry on, and `dibs run` still returns their output and exit code. Frozen ones are thawed when the daemon stops, or when it starts again after a crash. The restarted daemon does not count these leftover jobs against the CPU cap. Jobs still in the queue exit 1 without running.
 
