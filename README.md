@@ -78,7 +78,7 @@ The timings below are the defaults; see Config.
 - Freezing: if a short job has waited 20s for CPU, the newest running long job is frozen with the cgroup freezer. Its memory stays allocated. It is thawed when no short job is waiting. A job is never frozen for more than 60m in total.
 - Backfill: smaller jobs further down the queue may start ahead of a bigger head job, until the head has waited 10m.
 
-Every event is logged as one JSON line to `~/.local/state/dibs/jobs.jsonl`.
+Every event is logged as one JSON line to `~/.local/state/dibsq/jobs.jsonl`.
 
 ## Config
 
