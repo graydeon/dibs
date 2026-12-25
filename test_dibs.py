@@ -167,6 +167,21 @@ class SchedTests(unittest.IsolatedAsyncioTestCase):
         await self.sched.tick()
         self.assertEqual((l.state, s.state), ("frozen", "granted"))
 
+    async def test_5c_newer_long_job_does_not_overtake_a_frozen_one(self):
+        old = self.add(4, est=3600, state="frozen", started=self.now)
+        old.frozen_since = self.now
+        s = self.add(1, state="running", started=self.now)
+        new = self.add(2, est=3600)
+        s2 = self.add(1)
+        await self.sched.tick()
+        self.assertEqual((new.state, s2.state), ("queued", "granted"))
+        del self.sched.jobs[s.id], self.sched.jobs[s2.id]
+        await self.sched.tick()
+        self.assertEqual((old.state, new.state), ("running", "queued"))
+        del self.sched.jobs[old.id]
+        await self.sched.tick()
+        self.assertEqual(new.state, "granted")
+
     async def test_6_freeze_budget(self):
         self.add(2, est=3600, state="running", started=self.now)
         l2 = self.add(2, est=3600, state="frozen", started=self.now)

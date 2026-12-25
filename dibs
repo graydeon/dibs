@@ -188,7 +188,10 @@ class Sched:
                 await self.thaw(j)
         # Grant in order; later jobs may backfill unless the head has waited 10m. With nothing running,
         # only memory used outside dibs can hold the head back, and holding the rest does not free that.
+        frozen = any(j.state == "frozen" for j in self.jobs.values())
         for i, j in enumerate(queued):
+            if frozen and not j.short_now():
+                break   # only long jobs from here on; the frozen one gets free CPUs before a newer one
             if self.fits(j):
                 j.state = "granted"
                 await self.send(j, {"op": "grant", "unit": j.unit})
