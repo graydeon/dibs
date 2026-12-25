@@ -211,6 +211,13 @@ class SchedTests(unittest.IsolatedAsyncioTestCase):
         await self.sched.tick()
         self.assertTrue(slow.long)
 
+    def test_scope_cmd_old_and_new_systemd(self):
+        for usage, expected in (("--expand-environment=BOOL", True), ("--scope", False)):
+            with mock.patch.object(dibs.subprocess, "run", return_value=mock.Mock(stdout=usage)):
+                cmd = dibs.scope_cmd("dibs-1", 2, GiB, ["echo", "$HOME"])
+            self.assertEqual("--expand-environment=no" in cmd, expected)
+            self.assertEqual(cmd[-3:], ["--", "echo", "$HOME"])
+
     def test_8_config(self):
         cfg = os.path.join(self.tmp.name, "config.toml")
         with open(cfg, "w") as f:

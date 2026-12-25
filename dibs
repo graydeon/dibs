@@ -253,6 +253,14 @@ def say(msg):
     print(f"[dibs] {msg}", file=sys.stderr, flush=True)
 
 
+def scope_cmd(unit, cpus, mem, cmd):
+    # systemd-run 254+ rewrites ${VAR} and $$ in CMD unless told not to; older ones lack the option.
+    usage = subprocess.run(["systemd-run", "--help"], capture_output=True, text=True).stdout
+    raw = ["--expand-environment=no"] if "--expand-environment" in usage else []
+    return ["systemd-run", "--user", "--scope", "--quiet", "--collect", *raw, f"--unit={unit}",
+            f"-pCPUQuota={cpus * 100}%", f"-pMemoryHigh={mem}", f"-pMemoryMax={int(mem * 1.5)}", "--", *cmd]
+
+
 async def run(a):
     cmd = a.cmd[1:] if a.cmd[:1] == ["--"] else a.cmd
     if not cmd:
@@ -278,10 +286,7 @@ async def run(a):
             elif msg["op"] == "grant":
                 unit = msg["unit"]
                 say(f"licensed after {human(time.time() - t0)}: {req['cpus']} cpus, {a.mem_s} mem")
-                proc = await asyncio.create_subprocess_exec(
-                    "systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={unit}",
-                    f"-pCPUQuota={a.cpus * 100}%", f"-pMemoryHigh={a.mem}", f"-pMemoryMax={int(a.mem * 1.5)}",
-                    "--", *cmd)
+                proc = await asyncio.create_subprocess_exec(*scope_cmd(unit, a.cpus, a.mem, cmd))
                 writer.write(b'{"op":"started"}\n')
                 await writer.drain()
                 return
