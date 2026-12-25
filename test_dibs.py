@@ -2,6 +2,7 @@
 """Unit tests for dibs scheduler logic. No daemon, no systemd: everything mocked."""
 import asyncio
 import importlib.machinery
+import importlib.util
 import json
 import os
 import tempfile
@@ -9,7 +10,9 @@ import unittest
 from unittest import mock
 
 _here = os.path.dirname(os.path.abspath(__file__))
-dibs = importlib.machinery.SourceFileLoader("dibs", os.path.join(_here, "dibs")).load_module()
+_loader = importlib.machinery.SourceFileLoader("dibs", os.path.join(_here, "dibs"))
+dibs = importlib.util.module_from_spec(importlib.util.spec_from_loader("dibs", _loader))
+_loader.exec_module(dibs)
 
 GiB = 1 << 30
 
@@ -163,6 +166,39 @@ class SchedTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(("thaw", f"dibs-{j.id}.scope"), calls)
         self.assertIn(("stop", "--no-block", f"dibs-{j.id}.scope"), calls)
         self.assertNotIn(j.id, self.sched.jobs)
+
+    async def grant_order(self):
+        """Labels in the order granted, with each granted job finishing before the next tick."""
+        order = []
+        while self.sched.jobs:
+            await self.sched.tick()
+            granted = [j for j in self.sched.jobs.values() if j.state == "granted"]
+            self.assertEqual(len(granted), 1)
+            order.append(granted[0].id)
+            del self.sched.jobs[granted[0].id]
+        return order
+
+    async def test_order_short_lane_then_submission(self):
+        ids = {}
+        for name, kw in (("long1", {"est": 3600}), ("short1", {"est": 600}), ("flagged", {"est": 60, "long": True}),
+                         ("short2", {"est": 60}), ("long2", {"est": 3600})):
+            ids[name] = self.add(4, **kw).id
+            self.now += 1
+        # By lane, then by submission: a smaller --est does not jump ahead within the short lane.
+        self.assertEqual(await self.grant_order(),
+                         [ids[n] for n in ("short1", "short2", "long1", "flagged", "long2")])
+
+    async def test_order_ties_are_fifo(self):
+        ids = [self.add(4).id for _ in range(5)]  # all submitted at the same instant
+        self.assertEqual(await self.grant_order(), ids)
+
+    async def test_failed_freeze_leaves_job_running(self):
+        long = self.add(4, est=3600, state="running", started=self.now)
+        short = self.add(4)
+        self.now += dibs.FREEZE_AFTER + 1
+        self.ctl.return_value = False  # e.g. the scope just exited
+        await self.sched.tick()
+        self.assertEqual((long.state, short.state), ("running", "queued"))
 
     def test_8_config(self):
         cfg = os.path.join(self.tmp.name, "config.toml")
