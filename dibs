@@ -16,7 +16,7 @@ running long job is frozen (cgroup freezer, RAM kept) and thawed once the short
 work is through. A long job that has waited age_promote counts as short.
 Settings: ~/.config/dibs/config.toml (see config.example.toml).
 """
-import argparse, asyncio, json, os, re, shutil, signal, subprocess, sys, time, tomllib
+import argparse, asyncio, json, os, re, shutil, signal, socket, subprocess, sys, time, tomllib
 
 
 def meminfo(key):
@@ -296,6 +296,7 @@ class Sched:
 
 
 async def daemon():
+    notify = os.environ.pop("NOTIFY_SOCKET", None)   # popped: systemctl would report its own exit there
     bus = os.path.join(os.environ["XDG_RUNTIME_DIR"], "bus")
     if not os.path.exists(bus):
         sys.exit(f"dibsd: no user D-Bus at {bus}; install dbus-user-session and run 'systemctl --user daemon-reload && systemctl --user start dbus.socket' (dibs needs it to freeze and stop jobs)")
@@ -311,6 +312,9 @@ async def daemon():
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, s.shutdown)
     server = await asyncio.start_unix_server(s.client, SOCK)
     os.chmod(SOCK, 0o600)
+    if notify:   # so that systemctl start returns when dibs run works
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as n:
+            n.sendto(b"READY=1", notify.replace("@", "\0", 1))
     async with server:
         await asyncio.gather(server.serve_forever(), s.loop())
 

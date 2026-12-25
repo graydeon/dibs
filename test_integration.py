@@ -6,6 +6,7 @@ touched. Skipped where there is no systemd user session that can cap jobs.
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -295,6 +296,19 @@ class IntegrationTests(unittest.TestCase):
         p = self.run_job("exit 7")
         _, err = p.communicate(timeout=20)
         self.assertEqual(p.returncode, 7, err)
+
+    def test_daemon_tells_systemd_when_it_is_ready(self):
+        with open(os.path.join(HERE, "dibsd.service")) as f:
+            self.assertIn("\nType=notify\n", f.read())
+        self.daemon.terminate()
+        self.daemon.wait(10)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.bind(self.path("notify"))
+            s.settimeout(10)
+            self.env["NOTIFY_SOCKET"] = self.path("notify")
+            self.dibs("daemon")
+            self.assertEqual(s.recv(100), b"READY=1")
+        self.assertEqual(self.jobs(), {})
 
     def test_events_are_logged(self):
         self.run_job("exit 7").communicate(timeout=20)

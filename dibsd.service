@@ -2,6 +2,7 @@
 Description=dibs job queue for this machine
 
 [Service]
+Type=notify
 ExecStart=%h/.local/bin/dibs daemon
 Restart=on-failure
 
