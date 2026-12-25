@@ -26,7 +26,7 @@ Measured on the author's desktop: 338 jobs in its first three days, 32 freezes, 
 ## Requirements
 
 - Linux with a systemd user session, cgroup v2, and the `cpu` and `memory` controllers delegated to the user manager. Debian 13 and recent Ubuntu do this by default. Check with `cat /sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers`.
-- The user D-Bus session bus, which dibs needs to freeze and stop scopes. Desktop installs have it; on a minimal or server install add the `dbus-user-session` package (Debian and Ubuntu) and log in again. Without it, the daemon refuses to start and says so.
+- The user D-Bus session bus, which dibs needs to freeze and stop scopes. Desktop installs have it; on a minimal or server install run `sudo apt install dbus-user-session && systemctl --user daemon-reload && systemctl --user start dbus.socket` (Debian and Ubuntu). Without it, the installer stops and says so.
 - Python 3.11 or newer. No other dependencies.
 
 ## Install
@@ -50,7 +50,7 @@ dibs run --est 1m --cpus 1 --mem 512M -- echo ok
 
 To update, run the installer again. Running jobs survive the daemon restart; queued ones exit 1 and have to be submitted again. When updating from v0.1.0, wait until `dibs ls` says `idle`: its running jobs lose their exit code.
 
-On a machine without a desktop login, run `loginctl enable-linger` once so the user session (and the daemon) keeps running.
+On a machine without a desktop login, run `sudo loginctl enable-linger $USER` once so the user session (and the daemon) keeps running after you log out.
 
 ### Uninstall
 
@@ -89,7 +89,7 @@ dibs ls                  # queued and running jobs
 dibs run --help          # shows this machine's CPU cap
 ```
 
-- `--est` is the expected runtime (`90s`, `10m`, `2h`). `--cpus` and `--mem` are what the job reserves and is capped to. Defaults: `--est 10m --cpus 4 --mem 4G` (`--cpus` defaults to the cap if that is below 4).
+- `--est` is the expected runtime (`90s`, `10m`, `2h`). `--cpus` and `--mem` are what the job reserves and is capped to. Defaults: `--est 10m --cpus 4 --mem 4G` (`--cpus` defaults to the cap if that is below 4, `--mem` to half the RAM if that is below 4G). The numbers above suit a 16-thread, 32 GB machine; more CPUs than the cap or more memory than the machine can grant is an error.
 - `--long` puts the job in the long lane whatever its estimate. `--label` names it in `dibs ls`.
 - A single quoted argument runs through `bash -c`.
 - Do not queue long-running servers. Run those as their own units.
@@ -116,13 +116,13 @@ Every event is logged as one JSON line to `~/.local/state/dibsq/jobs.jsonl`. If 
 
 ## Config
 
-None is needed. The CPU cap defaults to the thread count minus 2 (at least 1), and the memory reserve to 10% of RAM. To change those or the lane timings above, copy `config.example.toml` to `~/.config/dibs/config.toml`, edit it, and run `systemctl --user restart dibsd`. An unknown key or bad value stops dibs with a message naming the key.
+None is needed. The CPU cap defaults to the thread count minus 2 (at least 1), and the memory reserve to 10% of RAM. To change those or the lane timings above, copy [config.example.toml](https://raw.githubusercontent.com/graydeon/dibs/main/config.example.toml) to `~/.config/dibs/config.toml`, edit it, and run `systemctl --user restart dibsd`. An unknown key or bad value stops dibs with a message naming the key.
 
 ## Agents
 
 An agent calling `dibs run` in the foreground blocks until the job ends and then gets its output and exit code, within whatever tool timeout it has.
 
-For Claude Code, `claude-hook.py` is an example PreToolUse hook. It rewrites a `dibs run` that is not a background Bash call to use `run_in_background: true`, without granting permission. It reads the command with patterns, not a shell parser, so it is best effort: it sees through assignments, `time`, `timeout`, `env`, `if`, quotes and comments, but not a call inside a script, `bash -c '...'` or `eval`. Claude Code re-invokes the agent when a background command exits, so the job's full output arrives as its next message, with no polling and no tool timeout. Add it to `~/.claude/settings.json`:
+For Claude Code, [claude-hook.py](https://raw.githubusercontent.com/graydeon/dibs/main/claude-hook.py) is an example PreToolUse hook. The installer does not install it: download it and make it executable (`chmod +x`). It rewrites a `dibs run` that is not a background Bash call to use `run_in_background: true`, without granting permission. It reads the command with patterns, not a shell parser, so it is best effort: it sees through assignments, `time`, `timeout`, `env`, `if`, quotes and comments, but not a call inside a script, `bash -c '...'` or `eval`. Claude Code re-invokes the agent when a background command exits, so the job's full output arrives as its next message, with no polling and no tool timeout. Add it to `~/.claude/settings.json`:
 
 ```json
 {
@@ -139,7 +139,7 @@ For Claude Code, `claude-hook.py` is an example PreToolUse hook. It rewrites a `
 - It only governs jobs started through `dibs run`. Other processes are invisible to it, apart from the live memory check.
 - One machine. It is not a cluster scheduler.
 - Memory is checked against what is free at the moment of the grant. Jobs granted seconds apart can together ask for more than the machine has, because the first has not allocated its share yet. Each is still held to its own `MemoryMax`.
-- A job that asks for more memory than total RAM minus the reserve can never run, so it is refused with exit code 1. One that asks for more than is free right now waits until it is.
+- A job that asks for more memory than total RAM minus the reserve can never run, so it is refused with exit code 1. One that asks for more than is free right now waits until it is, and says so if that is the case when it is submitted.
 
 ## Tests
 

@@ -157,7 +157,8 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(long.returncode, 5)
 
     def test_nohup_job_survives_hangup(self):
-        for nohup, codes in (((), (129, 143)), (("nohup",), (7,))):
+        # 130: the signal came after CMD started but before the client had noted that.
+        for nohup, codes in (((), (129, 130, 143)), (("nohup",), (7,))):
             with self.subTest(nohup=nohup):
                 up, go = self.path("up" + "".join(nohup)), self.path("go" + "".join(nohup))
                 p = subprocess.Popen([*nohup, sys.executable, self.shim, "run", "--est", "1m", "--cpus", "1", "--mem", "64M",

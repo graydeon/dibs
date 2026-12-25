@@ -22,7 +22,8 @@ ctrl=/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/cgroup.controll
 { [ -f "$ctrl" ] && grep -qw cpu "$ctrl" && grep -qw memory "$ctrl"; } ||
     die "cgroup v2 cpu/memory controllers are not delegated to the user manager; dibs cannot cap jobs"
 bus=${XDG_RUNTIME_DIR:-/run/user/$uid}/bus
-[ -e "$bus" ] || die "no user D-Bus at $bus; install dbus-user-session (Debian/Ubuntu) and log in again"
+[ -e "$bus" ] || die "no user D-Bus at $bus. On Debian/Ubuntu run this, then the installer again:
+  sudo apt install dbus-user-session && systemctl --user daemon-reload && systemctl --user start dbus.socket"
 
 mkdir -p "$HOME/.local/bin" "$HOME/.config/systemd/user"
 self=${BASH_SOURCE[0]:-}
@@ -57,6 +58,6 @@ case ":$PATH:" in
        echo '  export PATH="$HOME/.local/bin:$PATH"' ;;
 esac
 if [ "$(loginctl show-user "$uid" -p Linger --value 2>/dev/null)" != yes ] && [ -z "${DISPLAY:-}" ]; then
-    echo "note: no graphical session; run 'loginctl enable-linger' so the daemon keeps running"
+    echo "note: no graphical session; run 'sudo loginctl enable-linger $(id -un)' so the daemon keeps running after you log out"
 fi
 echo "dibs installed; scheduler is running"

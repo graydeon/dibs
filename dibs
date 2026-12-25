@@ -251,6 +251,10 @@ class Sched:
                                           "lane": "long" if job.long else "short"})
                     self.log(job, "submitted")
                     await self.tick()
+                    if job.state == "queued" and not self.mem_fits(job):
+                        need, reserve, free = (n / (1 << 30) for n in (job.mem, MEM_RESERVE, mem_available()))
+                        await self.send(job, {"op": "note", "msg": f"waiting for memory: needs {need:.1f}G plus "
+                                              f"the {reserve:.1f}G reserve, {free:.1f}G is available"})
                 elif msg["op"] == "started" and job:
                     job.state, job.started = "running", time.time()
                     self.log(job, "started")
@@ -281,7 +285,7 @@ class Sched:
 async def daemon():
     bus = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "bus")
     if not os.path.exists(bus):
-        sys.exit(f"dibsd: no user D-Bus at {bus}; install dbus-user-session and log in again (dibs needs it to freeze and stop jobs)")
+        sys.exit(f"dibsd: no user D-Bus at {bus}; install dbus-user-session and run 'systemctl --user daemon-reload && systemctl --user start dbus.socket' (dibs needs it to freeze and stop jobs)")
     if os.path.exists(SOCK):
         os.unlink(SOCK)
     s = Sched()
@@ -401,7 +405,9 @@ def main():
     cpus = min(4, CPU_CAP)
     r.add_argument("--cpus", type=int, default=cpus, choices=range(1, CPU_CAP + 1), metavar=f"1-{CPU_CAP}",
                    help=f"CPU threads to reserve, at most {CPU_CAP} (default {cpus})")
-    r.add_argument("--mem", default="4G", help="RAM to reserve, e.g. 8G (default 4G)")
+    half = meminfo("MemTotal") // 2 >> 20   # a flat 4G could never be granted on a 4 GB machine
+    mem = "4G" if half >= 4096 else f"{half}M"
+    r.add_argument("--mem", default=mem, help=f"RAM to reserve, e.g. 8G (default {mem})")
     r.add_argument("--long", action="store_true", help="put in the long lane regardless of --est")
     r.add_argument("--label")
     r.add_argument("cmd", nargs=argparse.REMAINDER)

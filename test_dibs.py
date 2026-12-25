@@ -47,6 +47,7 @@ class SchedTests(unittest.IsolatedAsyncioTestCase):
         for p in (mock.patch.object(dibs.time, "time", lambda: self.now),
                   mock.patch.multiple(dibs, CPU_CAP=4, MEM_RESERVE=6 * GiB, SHORT_MAX=900, AGE_PROMOTE=1800,
                                       FREEZE_AFTER=20, FREEZE_BUDGET=3600, mem_available=lambda: self.avail,
+                                      meminfo=lambda key: 64 * GiB,  # else tests depend on this machine's RAM
                                       user_systemctl=self.ctl, LOG=os.path.join(self.tmp.name, "jobs.jsonl"))):
             p.start()
             self.addCleanup(p.stop)
@@ -111,6 +112,25 @@ class SchedTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.wait_for(self.sched.client(r, w), 5)
                 self.assertEqual("refused: --mem is more than the 10.0G" in w.text(), refused)
                 self.assertEqual('"op": "queued"' in w.text(), not refused)
+
+    async def test_waiting_for_memory_is_announced(self):
+        req = {"op": "submit", "cmd": "true", "cwd": "/tmp", "cpus": 1, "est": 60, "long": False, "label": "t"}
+        self.avail = 9 * GiB   # 3 GiB above the reserve
+        for mem, waits in ((4 * GiB, True), (2 * GiB, False)):
+            with self.subTest(mem=mem):
+                r, w = asyncio.StreamReader(), W()
+                r.feed_data((json.dumps({**req, "mem": mem}) + "\n").encode())
+                r.feed_eof()
+                await asyncio.wait_for(self.sched.client(r, w), 5)
+                self.assertEqual("waiting for memory: needs 4.0G plus the 6.0G reserve, 9.0G is available" in w.text(), waits)
+
+    def test_default_mem_fits_a_small_machine(self):
+        for total, want in ((64 * GiB, 4 * GiB), (4 * GiB, 2 * GiB)):
+            with self.subTest(total=total), mock.patch.object(dibs, "meminfo", lambda key, t=total: t), \
+                    mock.patch.object(dibs, "load_config"), mock.patch.object(dibs, "run", mock.Mock()) as run, \
+                    mock.patch.object(dibs.asyncio, "run"), mock.patch.object(dibs.sys, "argv", ["dibs", "run", "true"]):
+                dibs.main()
+                self.assertEqual(run.call_args.args[0].mem, want)
 
     async def test_3_long_promoted(self):
         a = self.add(4, state="running", started=self.now)
