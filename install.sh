@@ -3,7 +3,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/graydeon/dibs/main/install.sh | bash
 set -euo pipefail
 
-VERSION=${VERSION:-v0.2.0}
+VERSION=${VERSION:-v0.2.1}
 BASE=${BASE:-https://raw.githubusercontent.com/graydeon/dibs/$VERSION}
 
 die() { echo "install.sh: $*" >&2; exit 1; }
