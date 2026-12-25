@@ -8,6 +8,7 @@ BASE=${BASE:-https://raw.githubusercontent.com/graydeon/dibs/$VERSION}
 
 die() { echo "install.sh: $*" >&2; exit 1; }
 
+[ "$(uname -s)" = Linux ] || die "dibs needs Linux with systemd; this is $(uname -s)"
 command -v python3 >/dev/null || die "python3 not found; install it first (Debian/Ubuntu: sudo apt install python3)"
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' ||
     die "python3 >= 3.11 required; found $(python3 -V 2>&1) (Debian/Ubuntu: sudo apt install python3)"
@@ -30,9 +31,12 @@ if [[ $self == */* ]] && [ -f "$(dirname "$self")/dibs" ]; then
     install -m 755 "$dir/dibs" "$HOME/.local/bin/dibs"
     install -m 644 "$dir/dibsd.service" "$HOME/.config/systemd/user/dibsd.service"
 else
-    curl -fsSL "$BASE/dibs" -o "$HOME/.local/bin/dibs"
-    chmod 755 "$HOME/.local/bin/dibs"
-    curl -fsSL "$BASE/dibsd.service" -o "$HOME/.config/systemd/user/dibsd.service"
+    dir=$(mktemp -d)   # download both first, so a failed download changes nothing
+    trap 'rm -rf "$dir"' EXIT
+    curl -fsSL "$BASE/dibs" -o "$dir/dibs"
+    curl -fsSL "$BASE/dibsd.service" -o "$dir/dibsd.service"
+    install -m 755 "$dir/dibs" "$HOME/.local/bin/dibs"
+    install -m 644 "$dir/dibsd.service" "$HOME/.config/systemd/user/dibsd.service"
 fi
 
 systemctl --user daemon-reload
@@ -43,14 +47,16 @@ else
 fi
 
 for _ in $(seq 50); do "$HOME/.local/bin/dibs" ls >/dev/null 2>&1 && break; sleep 0.2; done
+"$HOME/.local/bin/dibs" ls >/dev/null 2>&1 || die "dibsd did not start; see: journalctl --user -u dibsd"
 "$HOME/.local/bin/dibs" run --est 1m --cpus 1 --mem 256M -- echo ok
 
+# shellcheck disable=SC2016  # $HOME and $PATH are meant literally
 case ":$PATH:" in
     *":$HOME/.local/bin:"*) ;;
     *) echo "note: ~/.local/bin is not on PATH; add this line to ~/.profile:"
        echo '  export PATH="$HOME/.local/bin:$PATH"' ;;
 esac
-if [ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" != yes ] && [ -z "${DISPLAY:-}" ]; then
+if [ "$(loginctl show-user "$uid" -p Linger --value 2>/dev/null)" != yes ] && [ -z "${DISPLAY:-}" ]; then
     echo "note: no graphical session; run 'loginctl enable-linger' so the daemon keeps running"
 fi
 echo "dibs installed; scheduler is running"
