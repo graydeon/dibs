@@ -289,6 +289,13 @@ class IntegrationTests(unittest.TestCase):
                 self.assertIn("argument --mem: ", err)
                 self.assertIn("e.g. 512M, 8G", err)
 
+    def test_runs_from_a_bare_environment(self):   # cron, su
+        for var in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"):
+            self.env.pop(var, None)
+        p = self.run_job("exit 7")
+        _, err = p.communicate(timeout=20)
+        self.assertEqual(p.returncode, 7, err)
+
     def test_events_are_logged(self):
         self.run_job("exit 7").communicate(timeout=20)
         self.until(lambda: self.jobs() == {}, "job is gone")
