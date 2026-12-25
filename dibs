@@ -183,13 +183,14 @@ class Sched:
             over_budget = j.frozen_total + now - j.frozen_since > FREEZE_BUDGET
             if over_budget or (self.cpu_used() + j.cpus <= CPU_CAP and not short_waiting):
                 await self.thaw(j)
-        # Grant in order; later jobs may backfill unless the head has waited 10m.
+        # Grant in order; later jobs may backfill unless the head has waited 10m. With nothing running,
+        # only memory used outside dibs can hold the head back, and holding the rest does not free that.
         for i, j in enumerate(queued):
             if self.fits(j):
                 j.state = "granted"
                 await self.send(j, {"op": "grant", "unit": j.unit})
                 self.log(j, "granted")
-            elif i == 0 and now - j.submitted > 600:
+            elif i == 0 and now - j.submitted > 600 and self.cpu_used():
                 break
         # Sideline: free CPU for a short job stuck behind long work.
         stuck = [j for j in queued if j.state == "queued" and j.short_now()
@@ -229,6 +230,13 @@ class Sched:
                     await writer.drain()
                     break
                 if msg["op"] == "submit":
+                    limit = meminfo("MemTotal") - MEM_RESERVE
+                    if msg["mem"] > limit:   # sent as a note, which clients up to v0.2.0 print too
+                        writer.write((json.dumps({"op": "note", "refused": True, "msg":
+                            f"refused: --mem is more than the {limit / (1 << 30):.1f}G this machine can grant "
+                            "(its RAM minus the reserve)"}) + "\n").encode())
+                        await writer.drain()
+                        break
                     job = Job(self.next_id, msg, writer)
                     self.next_id += 1
                     self.jobs[job.id] = job
@@ -324,6 +332,8 @@ async def run(a):
                 return
             elif msg["op"] == "note":
                 say(msg["msg"])
+                if msg.get("refused"):
+                    sys.exit(1)
 
     def stop(*_):
         if proc and proc.returncode is None:

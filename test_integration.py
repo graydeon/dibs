@@ -198,6 +198,13 @@ class IntegrationTests(unittest.TestCase):
         self.start_daemon()
         self.until(lambda: self.scope(1, "FreezerState") == "running", "long job is thawed")
 
+    def test_impossible_memory_is_refused(self):
+        p = self.run_job("echo ran", "--mem", "1000T")
+        out, err = p.communicate(timeout=20)
+        self.assertEqual((p.returncode, out), (1, ""))
+        self.assertIn("refused: --mem", err)
+        self.assertNotIn("went away", err)
+
     def test_events_are_logged(self):
         self.run_job("exit 7").communicate(timeout=20)
         self.until(lambda: self.jobs() == {}, "job is gone")

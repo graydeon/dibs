@@ -90,6 +90,28 @@ class SchedTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(b.state, "queued")
         self.assertEqual(h.state, "queued")
 
+    async def test_2c_head_short_of_memory_does_not_block_an_idle_machine(self):
+        self.avail = 8 * GiB
+        h = self.add(1, mem=4 * GiB)
+        self.now += 601
+        b = self.add(1)
+        await self.sched.tick()
+        self.assertEqual((h.state, b.state), ("queued", "granted"))
+        c = self.add(1)  # with b running, the head keeps its place as before
+        await self.sched.tick()
+        self.assertEqual((h.state, c.state), ("queued", "queued"))
+
+    async def test_impossible_memory_is_refused(self):
+        req = {"op": "submit", "cmd": "true", "cwd": "/tmp", "cpus": 1, "est": 60, "long": False, "label": "t"}
+        for mem, refused in ((10 * GiB + 1, True), (10 * GiB, False)):
+            with self.subTest(mem=mem), mock.patch.object(dibs, "meminfo", lambda key: 16 * GiB):
+                r, w = asyncio.StreamReader(), W()
+                r.feed_data((json.dumps({**req, "mem": mem}) + "\n").encode())
+                r.feed_eof()
+                await asyncio.wait_for(self.sched.client(r, w), 5)
+                self.assertEqual("refused: --mem is more than the 10.0G" in w.text(), refused)
+                self.assertEqual('"op": "queued"' in w.text(), not refused)
+
     async def test_3_long_promoted(self):
         a = self.add(4, state="running", started=self.now)
         l = self.add(4, est=3600)

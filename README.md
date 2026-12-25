@@ -110,7 +110,7 @@ The timings below are the defaults; see Config.
 - Short lane: `--est` up to 15m. Short jobs go first. A long job that has waited 30m counts as short.
 - A job that runs past 1.5 times its estimate plus 2m moves to the long lane, and the client prints a note.
 - Freezing: if a short job has waited 20s for CPU, the newest running long job is frozen with the cgroup freezer. Its memory stays allocated. It is thawed when no short job is waiting. A job is never frozen for more than 60m in total.
-- Backfill: smaller jobs further down the queue may start ahead of a bigger head job, until the head has waited 10m.
+- Backfill: smaller jobs further down the queue may start ahead of a bigger head job, until the head has waited 10m. If nothing is running they may still start, because then the head is waiting for memory that dibs does not control.
 
 Every event is logged as one JSON line to `~/.local/state/dibsq/jobs.jsonl`. If that write fails, for example on a full disk, the line is lost and the daemon says so on stderr (`journalctl --user -u dibsd`); jobs are not affected.
 
@@ -139,7 +139,7 @@ For Claude Code, `claude-hook.py` is an example PreToolUse hook. It rewrites any
 - It only governs jobs started through `dibs run`. Other processes are invisible to it, apart from the live memory check.
 - One machine. It is not a cluster scheduler.
 - Memory is checked against what is free at the moment of the grant. Jobs granted seconds apart can together ask for more than the machine has, because the first has not allocated its share yet. Each is still held to its own `MemoryMax`.
-- A job that asks for more memory than the machine can spare above the reserve waits until that much is free.
+- A job that asks for more memory than total RAM minus the reserve can never run, so it is refused with exit code 1. One that asks for more than is free right now waits until it is.
 
 ## Tests
 
