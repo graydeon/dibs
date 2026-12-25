@@ -51,7 +51,14 @@ def parse_mem(s):
     m = re.fullmatch(r"(\d+(?:\.\d+)?)([KMGT]?)i?B?", s, re.I)
     if not m:
         raise argparse.ArgumentTypeError(f"bad size {s!r} (e.g. 512M, 8G)")
-    return int(float(m[1]) * 1024 ** "KMGT".find(m[2].upper()) * 1024) if m[2] else int(m[1])
+    return int(float(m[1]) * 1024 ** "KMGT".find(m[2].upper()) * 1024) if m[2] else int(float(m[1]))
+
+
+def job_mem(s):
+    n = parse_mem(s)
+    if n < 1 << 20:
+        raise argparse.ArgumentTypeError(f"{s!r} is under 1M; give a unit (e.g. 512M, 8G)")
+    return n
 
 
 def human(sec):
@@ -355,7 +362,7 @@ async def run(a):
                 say(f"ticket #{msg['id']} ({msg['lane']} lane), {msg['ahead']} ahead")
             elif msg["op"] == "grant":
                 unit = msg["unit"]
-                say(f"licensed after {human(time.time() - t0)}: {req['cpus']} cpus, {a.mem_s} mem")
+                say(f"licensed after {human(time.time() - t0)}: {req['cpus']} cpus, {size(a.mem)} mem")
                 proc = await asyncio.create_subprocess_exec(*scope_cmd(unit, a.cpus, a.mem, cmd))
                 writer.write(b'{"op":"started"}\n')
                 await writer.drain()
@@ -429,7 +436,7 @@ def main():
                    help=f"CPU threads to reserve, at most {CPU_CAP} (default {cpus})")
     half = meminfo("MemTotal") // 2 >> 20   # a flat 4G could never be granted on a 4 GB machine
     mem = "4G" if half >= 4096 else f"{half}M"
-    r.add_argument("--mem", default=mem, help=f"RAM to reserve, e.g. 8G (default {mem})")
+    r.add_argument("--mem", type=job_mem, default=mem, help=f"RAM to reserve, e.g. 8G (default {mem})")
     r.add_argument("--long", action="store_true", help="put in the long lane regardless of --est")
     r.add_argument("--label")
     r.add_argument("cmd", nargs=argparse.REMAINDER)
@@ -437,7 +444,6 @@ def main():
     sub.add_parser("daemon")
     a = p.parse_args()
     if a.op == "run":
-        a.mem_s, a.mem = a.mem, parse_mem(a.mem)
         asyncio.run(run(a))
     elif a.op == "ls":
         asyncio.run(ls())

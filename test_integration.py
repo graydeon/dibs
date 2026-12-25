@@ -280,6 +280,15 @@ class IntegrationTests(unittest.TestCase):
                 out, err = p.communicate(timeout=20)
                 self.assertEqual((p.returncode, out), (0, want), err)
 
+    def test_bad_mem_is_refused(self):
+        for mem in ("lots", "0.5", "0", "4", "0.5M"):
+            with self.subTest(mem=mem):
+                p = self.run_job("echo ran", "--mem", mem)
+                out, err = p.communicate(timeout=20)
+                self.assertEqual((p.returncode, out), (2, ""), err)
+                self.assertIn("argument --mem: ", err)
+                self.assertIn("e.g. 512M, 8G", err)
+
     def test_events_are_logged(self):
         self.run_job("exit 7").communicate(timeout=20)
         self.until(lambda: self.jobs() == {}, "job is gone")
