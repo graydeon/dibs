@@ -187,6 +187,7 @@ class IntegrationTests(unittest.TestCase):
         self.frozen_long_job("sleep 60")
         self.daemon.terminate()
         self.assertEqual(self.daemon.wait(10), 0)
+        self.assertFalse(os.path.exists(self.path("sock")))
         self.until(lambda: self.scope(1, "FreezerState") == "running", "long job is thawed")
 
     def test_crashed_daemon_thaws_on_restart(self):

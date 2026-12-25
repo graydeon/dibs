@@ -131,6 +131,7 @@ class Sched:
         for j in self.jobs.values():
             if j.state == "frozen":
                 user_systemctl("thaw", j.unit + ".scope")
+        os.unlink(SOCK)
         os._exit(0)  # not sys.exit: that would run the client() cleanups and stop every job
 
     def log(self, job, event, **kw):
