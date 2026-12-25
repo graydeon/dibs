@@ -35,6 +35,10 @@ CALLS = [
     "make clean  # it's stale\ndibs run -- 'make all'",
     "echo '# not a comment'; dibs run -- make",
     "echo it\\'s; dibs run -- 'make all'",
+    "echo $((1<<n))\ndibs run -- make",
+    "cat <<A <<B\na\nA\nb\nB\ndibs run -- make",
+    "N=$(nproc) dibs run -- make",
+    "if true\nthen\n\n  dibs run -- make\nfi",
     "cd src && \\\n  dibs run \\\n  --est 5m -- make",
 ]
 MENTIONS = [
@@ -50,6 +54,7 @@ MENTIONS = [
     "git commit -m \"use \\`dibs run\\` here\"",
     "git commit -m \"$(cat <<'E'\nit's a note;\ndibs run -- make\nE\n)\"",
     "echo \"\\$(dibs run)\"",
+    "cat <<A <<B\na\nA\ndibs run -- make\nB",
     "grep -n \"dibs\" run.log",
     "echo 'time' 'dibs run -- make'",
     "man dibs; echo $#; ls run",
@@ -73,6 +78,16 @@ class HookTests(unittest.TestCase):
         for c in MENTIONS:
             with self.subTest(c):
                 self.assertFalse(moved(c))
+
+    def test_odd_input_is_fast(self):
+        for piece in ("\n", "A=1 ", "A=1\n", "A=1;", "time -k 5 ", "time -k 5\n", "$(", "`", '\\"', "\"'", "<<E ", "<<E\n",
+                      "(sh ", ";a/", "&& "):
+            for start in ("", '"', "cat <<E "):
+                with self.subTest(start=start, piece=piece):
+                    command = start + piece * (100_000 // len(piece))
+                    out = subprocess.run([sys.executable, HOOK], input=json.dumps(
+                        {"tool_name": "Bash", "tool_input": {"command": command}}), capture_output=True, text=True, timeout=5)
+                    self.assertEqual((out.returncode, out.stdout), (0, ""))
 
     def test_background_call_is_left_alone(self):
         self.assertFalse(moved("dibs run -- make", run_in_background=True))

@@ -143,7 +143,7 @@ For Claude Code, `claude-hook.py` is an example PreToolUse hook. It rewrites a `
 
 ## Tests
 
-`python3 -m unittest` runs everything, in about 15 seconds. `test_dibs.py` checks the scheduler decisions with systemd mocked. `test_integration.py` runs a private daemon with real clients and scopes; it uses its own socket and scope names, so an installed dibsd is not touched, and it is skipped where there is no systemd user session.
+`python3 -m unittest` runs everything, in about 20 seconds. `test_dibs.py` checks the scheduler decisions with systemd mocked. `test_integration.py` runs a private daemon with real clients and scopes; it uses its own socket and scope names, so an installed dibsd is not touched, and it is skipped where there is no systemd user session.
 
 Also by me: [homenet](https://github.com/graydeon/homenet) · [sbx](https://github.com/graydeon/sbx) · [Mousa](https://github.com/graydeon/mousa)
 
