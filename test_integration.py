@@ -235,6 +235,16 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(p.returncode, 143)
         self.until(lambda: self.scope(1, "ActiveState") == "inactive", "scope is gone")
 
+    def test_long_commands(self):
+        for n in range(3):   # together over 64 KiB, asyncio's limit for one line
+            self.run_job("sleep 60 #" + "x" * 30_000, "--label", f"j{n}")
+        self.until(lambda: len(self.jobs() or {}) == 3, "dibs ls lists them all")
+        self.kill_all()
+        self.start_daemon()
+        p = self.run_job("exit 7 #" + "x" * 100_000)
+        _, err = p.communicate(timeout=20)
+        self.assertEqual(p.returncode, 7, err)
+
     def test_events_are_logged(self):
         self.run_job("exit 7").communicate(timeout=20)
         self.until(lambda: self.jobs() == {}, "job is gone")
