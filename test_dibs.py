@@ -320,6 +320,10 @@ class SchedTests(unittest.IsolatedAsyncioTestCase):
                          [("thaw", "dibs-7.scope"), ("thaw", "dibs-12.scope")])
         self.assertEqual(self.sched.next_id, 13)
 
+    def test_size(self):
+        for n, want in ((512 << 20, "512M"), (GiB, "1G"), (4 * GiB, "4G"), (int(1.9 * GiB), "1.9G"), (1000 * GiB, "1000G")):
+            self.assertEqual(dibs.size(n), want)
+
     def test_scope_cmd_old_and_new_systemd(self):
         for usage, expected in (("--expand-environment=BOOL", True), ("--scope", False)):
             with mock.patch.object(dibs.subprocess, "run", return_value=mock.Mock(stdout=usage)):

@@ -59,6 +59,10 @@ def human(sec):
     return f"{sec // 3600}h{sec % 3600 // 60:02d}m" if sec >= 3600 else f"{sec // 60}m{sec % 60:02d}s"
 
 
+def size(n):
+    return f"{n / (1 << 30):.1f}".removesuffix(".0") + "G" if n >= 1 << 30 else f"{n >> 20}M"
+
+
 def mem_available():
     return meminfo("MemAvailable")
 
@@ -409,7 +413,7 @@ async def ls():
     if not jobs:
         print("idle")
     for j in sorted(jobs, key=lambda j: j["id"]):
-        print(f"#{j['id']:<4} {j['state']:<8} {j['lane']:<5} {j['cpus']:>2}c {j['mem'] >> 30:>3}G "
+        print(f"#{j['id']:<4} {j['state']:<8} {j['lane']:<5} {j['cpus']:>2}c {size(j['mem']):>5} "
               f"est {human(j['est']):>7}  waited {human(j['waited']):>7}  ran {human(j['ran']):>7}  "
               f"{j['label']}  ({j['cwd']})")
 
