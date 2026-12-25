@@ -363,6 +363,8 @@ async def run(a):
     notes = asyncio.create_task(drain_notes(reader))
     code = await proc.wait()
     notes.cancel()
+    # What CMD left running. The daemon does this too, but not for jobs from before it restarted.
+    user_systemctl("stop", "--no-block", unit + ".scope")
     try:
         writer.write((json.dumps({"op": "done", "code": code}) + "\n").encode())
         await writer.drain()

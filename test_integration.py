@@ -224,6 +224,17 @@ class IntegrationTests(unittest.TestCase):
         self.assertIn("refused: --mem", err)
         self.assertNotIn("went away", err)
 
+    def test_terminating_a_job_after_daemon_restart_stops_its_children(self):
+        p = self.run_job("sleep 60 & wait")
+        self.until(lambda: self.jobs() == {"bash": "running"} and self.scope(1, "ActiveState") == "active", "job runs")
+        self.daemon.terminate()
+        self.daemon.wait(10)
+        self.start_daemon()
+        p.terminate()
+        p.communicate(timeout=20)
+        self.assertEqual(p.returncode, 143)
+        self.until(lambda: self.scope(1, "ActiveState") == "inactive", "scope is gone")
+
     def test_events_are_logged(self):
         self.run_job("exit 7").communicate(timeout=20)
         self.until(lambda: self.jobs() == {}, "job is gone")

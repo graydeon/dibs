@@ -100,7 +100,7 @@ dibs run --help          # shows this machine's CPU cap
 
 When the command exits, anything it left running in its scope is stopped. If the client dies (Ctrl-C, killed, terminal closed), the daemon stops its scope, thawing it first if frozen, and frees the license. To let a job outlive its terminal, start it with `nohup dibs run ... &`.
 
-If the daemon stops or crashes, running commands carry on, and `dibs run` still returns their output and exit code. Frozen ones are thawed when the daemon stops, or when it starts again after a crash. The restarted daemon does not count these leftover jobs against the CPU cap. Jobs still in the queue exit 1 without running.
+If the daemon stops or crashes, running commands carry on, and `dibs run` still returns their output and exit code. Frozen ones are thawed when the daemon stops, or when it starts again after a crash. The restarted daemon does not count these leftover jobs against the CPU cap, and does not stop one whose client is killed outright (`kill -9`). Jobs still in the queue exit 1 without running.
 
 ## Policy
 
