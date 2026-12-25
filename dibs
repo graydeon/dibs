@@ -140,7 +140,7 @@ class Sched:
 
     async def tick(self):
         now = time.time()
-        for j in self.jobs.values():  # overrun: a "short" job that runs long is long
+        for j in list(self.jobs.values()):  # overrun: a "short" job that runs long is long
             if j.state == "running" and not j.long and now - j.started > j.est * 1.5 + 120:
                 j.long = True
                 await self.send(j, {"op": "note", "msg": f"ran past its {human(j.est)} estimate; now in the long lane"})

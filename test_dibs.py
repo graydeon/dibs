@@ -200,6 +200,17 @@ class SchedTests(unittest.IsolatedAsyncioTestCase):
         await self.sched.tick()
         self.assertEqual((long.state, short.state), ("running", "queued"))
 
+    async def test_job_leaving_during_tick(self):
+        slow = self.add(1, state="running", started=self.now)
+        other = self.add(1, state="running", started=self.now)
+
+        async def drain():  # the other client disconnects while we write to this one
+            self.sched.jobs.pop(other.id, None)
+        slow.writer.drain = drain
+        self.now += 1000
+        await self.sched.tick()
+        self.assertTrue(slow.long)
+
     def test_8_config(self):
         cfg = os.path.join(self.tmp.name, "config.toml")
         with open(cfg, "w") as f:
