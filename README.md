@@ -24,7 +24,7 @@ If your only problem is a slow desktop while builds use the CPU, **no: use `nice
 | Short build, started during a long one: done after | 9 s | 6 s | 61 s | 31 s | 29 s |
 | Four 1.3 GB jobs beside a 500 MB program: finished | 2 of 4 | 2 of 4 | 4 of 4, 57 s | 4 of 4, 30 s | not run |
 
-Medians of three runs; builds are zstd 1.5.7 with `make -j4` (`-j2` under default dibs). In the last row the kernel killed the other two jobs. dibs does worse when two jobs that do not fit start together, or when `--mem` is too low: see [Limits](#limits). The default cap leaves 2 CPU threads free, which is half of this machine and costs that much speed; on 16 threads it is an eighth. [bench.py](bench.py) is the test, and `./demo.py raw`, `nice` and `dibs` are a one-minute version.
+Medians of three runs; builds are zstd 1.5.7 with `make -j4` (`-j2` under default dibs). In the last row the kernel killed the other two jobs. dibs does worse when `--mem` is too low: see [Limits](#limits). The default cap leaves 2 CPU threads free, which is half of this machine and costs that much speed; on 16 threads it is an eighth. [bench.py](bench.py) is the test, and `./demo.py raw`, `nice` and `dibs` are a one-minute version.
 
 ## Similar tools
 
@@ -95,7 +95,7 @@ If the daemon stops or crashes, running commands carry on, and `dibs run` still 
 
 The timings below are the defaults; see Config.
 
-- Capacity is counted from what jobs request, not measured load. Running jobs together may request up to the CPU cap. A job is also only granted if `MemAvailable` minus its request stays at or above the memory reserve.
+- Capacity is counted from what jobs request, not measured load. Running jobs together may request up to the CPU cap. A job is also only granted if `MemAvailable`, minus what running jobs asked for and have not used yet, minus its own request, stays at or above the memory reserve.
 - Short lane: `--est` up to 15m. Short jobs go first. A long job that has waited 30m counts as short.
 - A job that runs past 1.5 times its estimate plus 2m moves to the long lane, and the client prints a note.
 - Freezing: if a short job has waited 20s for CPU, the newest running long job is frozen with the cgroup freezer. Its memory stays allocated. It is thawed when no short job is waiting for CPU; one that waits for memory does not count, since freezing frees none. While any job is frozen, no new long job starts, so a newer one cannot take its CPUs. A job is never frozen for more than 60m in total.
@@ -126,7 +126,6 @@ For Claude Code, [claude-hook.py](https://raw.githubusercontent.com/graydeon/dib
 ## Limits
 
 - It only governs jobs started through `dibs run`. Other processes are invisible to it, apart from the live memory check.
-- **Jobs that start together can still run out of memory.** Memory is checked against what is free at the moment of the grant, and a job granted a second ago has not used its share yet. In the test machine above, four jobs that each asked for 1.8 GB and used 1.7 GB were granted two at a time; the kernel killed two of the four. For such jobs, ask for enough `--cpus` that only one fits under the cap.
 - **Ask for enough `--mem`.** A job that needs more than it asked for is slowed, and without swap it can all but stop instead of failing: four 1.3 GB jobs started with `--mem 600M` had not finished after 3 minutes.
 - A frozen job keeps its memory.
 - `--est` is taken on trust. A wrong one puts the job in the wrong lane until it overruns.

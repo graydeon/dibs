@@ -16,7 +16,7 @@ running long job is frozen (cgroup freezer, RAM kept) and thawed once the short
 work is through. A long job that has waited age_promote counts as short.
 Settings: ~/.config/dibs/config.toml (see config.example.toml).
 """
-import argparse, asyncio, json, os, re, shutil, signal, socket, subprocess, sys, time, tomllib
+import argparse, asyncio, glob, json, os, re, shutil, signal, socket, subprocess, sys, time, tomllib
 
 
 def meminfo(key):
@@ -73,6 +73,17 @@ def size(n):
 
 def mem_available():
     return meminfo("MemAvailable")
+
+
+def mem_used(unit):
+    """Bytes of its own that a job's scope holds now; 0 until the scope exists."""
+    uid = os.getuid()
+    root = f"/sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service"
+    try:
+        with open(glob.glob(f"{root}/**/{unit}.scope/memory.stat", recursive=True)[0]) as f:
+            return int(re.search(r"^anon (\d+)", f.read(), re.M)[1])
+    except (IndexError, OSError, TypeError):
+        return 0
 
 
 def positive_int(v):
@@ -174,11 +185,14 @@ class Sched:
     def cpu_used(self):
         return sum(j.cpus for j in self.jobs.values() if j.state in ("granted", "running"))
 
-    def mem_held(self):
-        return sum(j.mem for j in self.jobs.values() if j.state in ("granted", "running", "frozen"))
+    def mem_free(self):
+        """MemAvailable minus what jobs were granted and have not used yet. Without the second part,
+        jobs granted together each see the same free memory and exhaust it."""
+        return mem_available() - sum(max(0, j.mem - mem_used(j.unit)) for j in self.jobs.values()
+                                     if j.state in ("granted", "running", "frozen"))
 
     def mem_fits(self, job):
-        return mem_available() - job.mem >= MEM_RESERVE
+        return self.mem_free() - job.mem >= MEM_RESERVE
 
     def fits(self, job):
         return self.cpu_used() + job.cpus <= CPU_CAP and self.mem_fits(job)
@@ -265,7 +279,7 @@ class Sched:
                     self.log(job, "submitted")
                     await self.tick()
                     if job.state == "queued" and not self.mem_fits(job):
-                        need, reserve, free = (n / (1 << 30) for n in (job.mem, MEM_RESERVE, mem_available()))
+                        need, reserve, free = (n / (1 << 30) for n in (job.mem, MEM_RESERVE, self.mem_free()))
                         await self.send(job, {"op": "note", "msg": f"waiting for memory: needs {need:.1f}G plus "
                                               f"the {reserve:.1f}G reserve, {free:.1f}G is available"})
                 elif msg["op"] == "started" and job:

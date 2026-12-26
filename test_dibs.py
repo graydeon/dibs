@@ -41,12 +41,14 @@ class SchedTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.now = 1_000_000.0
         self.avail = 64 * GiB
+        self.used = {}
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.ctl = mock.Mock(return_value=True)
         for p in (mock.patch.object(dibs.time, "time", lambda: self.now),
                   mock.patch.multiple(dibs, CPU_CAP=4, MEM_RESERVE=6 * GiB, SHORT_MAX=900, AGE_PROMOTE=1800,
                                       FREEZE_AFTER=20, FREEZE_BUDGET=3600, mem_available=lambda: self.avail,
+                                      mem_used=lambda unit: self.used.get(unit, 0),
                                       meminfo=lambda key: 64 * GiB,  # else tests depend on this machine's RAM
                                       user_systemctl=self.ctl, LOG=os.path.join(self.tmp.name, "jobs.jsonl"))):
             p.start()
@@ -221,6 +223,28 @@ class SchedTests(unittest.IsolatedAsyncioTestCase):
         await self.sched.tick()
         self.assertEqual(big.state, "queued")
         self.assertEqual(small.state, "granted")
+
+    async def test_7b_jobs_granted_together_do_not_share_the_same_free_memory(self):
+        self.avail = 16 * GiB   # reserve is 6: room for one 6G job, not two
+        a, b = self.add(1, mem=6 * GiB), self.add(1, mem=6 * GiB)
+        await self.sched.tick()
+        self.assertEqual((a.state, b.state), ("granted", "queued"))
+        a.state, a.started = "running", self.now
+        self.avail, self.used[a.unit] = 11 * GiB, 5 * GiB   # a has taken 5 of its 6
+        await self.sched.tick()
+        self.assertEqual(b.state, "queued")
+        del self.sched.jobs[a.id]
+        self.avail = 16 * GiB
+        await self.sched.tick()
+        self.assertEqual(b.state, "granted")
+
+    async def test_7c_memory_a_job_already_uses_is_not_counted_twice(self):
+        self.avail = 13 * GiB   # of 20 free before, a 8G job now uses 7
+        a = self.add(1, mem=8 * GiB, state="running", started=self.now)
+        self.used[a.unit] = 7 * GiB
+        b = self.add(1, mem=6 * GiB)
+        await self.sched.tick()
+        self.assertEqual(b.state, "granted")   # 13 - 1 promised - 6 = 6, the reserve
 
     async def test_9_done_frozen_cleanup(self):
         r = asyncio.StreamReader()
