@@ -1,4 +1,4 @@
-![dibs: heavy jobs take a number, short ones go first](assets/banner.png)
+![A ticket dispenser gives out a ticket: dibs, your turn is 042](assets/dibs.gif)
 
 # dibs: a queue for heavy commands on one Linux machine
 
