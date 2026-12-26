@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Show what dibs does for responsiveness.
+"""Compare responsiveness under dibs, under plain nice, and with neither.
 
   ./demo.py raw     four builds at once, each with one busy process per CPU
+  ./demo.py nice    the same four builds under `nice -n19`
   ./demo.py dibs    the same four builds through `dibs run`
 
 While they run, a small fixed piece of work is timed over and over. It stands in
@@ -28,9 +29,11 @@ def probe():
     return (time.perf_counter() - t) * 1000
 
 
-if sys.argv[1:] not in (["raw"], ["dibs"]):
+if sys.argv[1:] not in (["raw"], ["nice"], ["dibs"]):
     sys.exit(__doc__)
 build = [sys.executable, "-c", WORK]
+if sys.argv[1] == "nice":
+    build = ["nice", "-n19", *build]
 if sys.argv[1] == "dibs":
     build = ["dibs", "run", "--est", "1m", "--cpus", str(max(1, (CPUS - 2) // 2)), "--mem", "256M", "--", *build]
 

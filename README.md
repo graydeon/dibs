@@ -1,27 +1,39 @@
 ![dibs: heavy jobs take a number, short ones go first](assets/banner.png)
 
-# dibs: a turn-based queue for heavy jobs on one machine
+# dibs: a queue for heavy commands on one Linux machine
 
-**Linux with systemd only.** It does not run on macOS, Windows or distributions without systemd; see [Requirements](#requirements).
+For people who run several coding agents on one Linux computer, where the builds and tests they start together run it out of memory. Put `dibs run` in front of a heavy command: it waits for its turn, then runs with a hard CPU and memory limit. Short jobs go first, and a long job is frozen to let one through. No root. **Linux with systemd only**, one user.
 
-AI agents and scripts happily start five `make -j16` at the same time and freeze the desktop. `dibs run` makes heavy commands (builds, test suites, video exports) wait for a license and run inside a capped systemd scope, so they take turns instead of all starting at once. Short jobs go first, and the machine stays usable.
+![Two terminals. A long build runs under dibs; a short build arrives, the long one is frozen, the short one finishes, the long one carries on.](assets/demo.gif)
 
-If you only need a queue for shell commands, pueue and task-spooler are mature and worth a look. dibs is for one machine shared by people and agents: it caps each job's CPU and memory with cgroups, runs short jobs first, freezes a long job so a short one can get through, and its example hook keeps an agent from blocking on a foreground job.
+Two real builds on a 4-CPU machine. `freeze_after` is set to 5s here to keep the recording short; the default is 20s.
 
-A real run, with the CPU cap set to 2 and `freeze_after` to 5s: a long job holds both CPUs, a short job arrives, the long one is frozen, the short one runs, the long one is thawed. Both terminals' status lines are merged here in time order.
-
-```
-[dibs] ticket #1 (long lane), 0 ahead
-[dibs] licensed after 0m00s: 2 cpus, 512M mem
-[dibs] ticket #2 (short lane), 0 ahead
-[dibs] frozen: short job #2 needs CPU
-[dibs] licensed after 0m08s: 2 cpus, 512M mem
-short-done
-[dibs] exit 0 after 0m08s total
-[dibs] thawed after 0m02s frozen in total
+```bash
+curl -fsSL https://raw.githubusercontent.com/graydeon/dibs/main/install.sh | bash
+dibs run --est 10m --cpus 2 --mem 2G -- make -j2
 ```
 
-Measured on the author's desktop: 338 jobs in its first three days, 32 freezes, longest wait 17m35s.
+## Do you need it?
+
+If your only problem is a slow desktop while builds use the CPU, **no: use `nice -n19 make`.** It needs no install, and in the test below it kept the machine about as responsive as dibs did, without making the builds wait. dibs is for jobs that do not fit in memory together, and for short jobs stuck behind long ones in a queue.
+
+| 4-CPU, 4 GB Debian 13 VM, no swap | nothing | `nice -n19` | `flock`, one at a time | dibs, default | dibs, `cpu_cap = 4` |
+|---|---|---|---|---|---|
+| Four builds at once: all done after | 97 s | 97 s | 102 s | **156 s** | 89 s |
+| `git status` meanwhile (10 ms when idle) | 37 ms | 14 ms | 22 ms | 9 ms | 13 ms |
+| Short build, started during a long one: done after | 9 s | 6 s | 61 s | 31 s | 29 s |
+| Four 1.3 GB jobs beside a 500 MB program: finished | 2 of 4 | 2 of 4 | 4 of 4, 57 s | 4 of 4, 30 s | not run |
+
+Medians of three runs; builds are zstd 1.5.7 with `make -j4` (`-j2` under default dibs). In the last row the kernel killed the other two jobs. dibs does worse when two jobs that do not fit start together, or when `--mem` is too low: see [Limits](#limits). The default cap leaves 2 CPU threads free, which is half of this machine and costs that much speed; on 16 threads it is an eighth. [bench.py](bench.py) is the test, and `./demo.py raw`, `nice` and `dibs` are a one-minute version.
+
+## Similar tools
+
+- [Robosled](https://github.com/robosled/robosled) is the better choice for most people: macOS, Linux and WSL2, no daemon, learns how much memory each command needs, reruns a job when memory runs short, and has plugins for Claude Code and Codex.
+- [pueue](https://github.com/Nukesor/pueue) is a mature, cross-platform command queue with groups, dependencies, and pause and resume by hand. [task-spooler](https://github.com/justanhduc/task-spooler) is a smaller one.
+- [agent-jobq](https://github.com/AmirrezaYousefzadeh/agent-jobq) also freezes jobs, goes by the memory they really use, and serves several users. It needs root.
+- `nice`, `flock`, a lower `make -j` and `systemd-run --user --scope -p MemoryMax=2G` are already installed.
+
+What dibs adds: a CPU and a memory limit on every job, and freezing a long job for a short one, without root.
 
 ## Requirements
 
@@ -31,11 +43,7 @@ Measured on the author's desktop: 338 jobs in its first three days, 32 freezes, 
 
 ## Install
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/graydeon/dibs/main/install.sh | bash
-```
-
-Or read it first: `curl -fsSLO https://raw.githubusercontent.com/graydeon/dibs/main/install.sh`, look at it, then `bash install.sh`.
+The line at the top installs it. To read it first: `curl -fsSLO https://raw.githubusercontent.com/graydeon/dibs/main/install.sh`, look at it, then `bash install.sh`.
 From a clone: `git clone https://github.com/graydeon/dibs && cd dibs && ./install.sh`.
 
 Manual install:
@@ -60,26 +68,6 @@ systemctl --user disable --now dibsd; rm -f ~/.local/bin/dibs ~/.config/systemd/
 
 Running jobs finish. The job log (`~/.local/state/dibsq`) and your config (`~/.config/dibs`) are left in place; delete them if you do not want them.
 
-## See the difference
-
-`demo.py` starts four fake builds at once, each with one busy process per CPU, and keeps timing a small fixed task that stands in for a desktop app reacting to a key press. From a clone, with dibs installed:
-
-```bash
-./demo.py raw     # before: all four at once. Expect the machine to feel slow for a while
-./demo.py dibs    # after: the same four through dibs run
-```
-
-On a clean 4-CPU Debian 13 VM, where the default cap is 2:
-
-```
-raw: 4 builds x 4 processes on 4 CPUs, done in 14s
-  small task: 14 ms idle, 54 ms typical, 74 ms at worst (95th percentile)
-dibs: 4 builds x 4 processes on 4 CPUs, done in 42s
-  small task: 15 ms idle, 29 ms typical, 39 ms at worst (95th percentile)
-```
-
-The small task is about twice as fast under dibs. The price is throughput: the builds only get the capped CPUs, so here they took three times as long. The default cap leaves 2 threads free, which is half of a 4-CPU machine but an eighth of a 16-CPU one.
-
 ## Usage
 
 ```bash
@@ -89,7 +77,7 @@ dibs ls                  # queued and running jobs
 dibs run --help          # shows this machine's CPU cap
 ```
 
-- `--est` is the expected runtime (`90s`, `10m`, `2h`). `--cpus` and `--mem` are what the job reserves and is capped to. Defaults: `--est 10m --cpus 4 --mem 4G` (`--cpus` defaults to the cap if that is below 4, `--mem` to half the RAM if that is below 4G). The numbers above suit a 16-thread, 32 GB machine; more CPUs than the cap or more memory than the machine can grant is an error.
+- `--est` is the expected runtime (`90s`, `10m`, `2h`). `--cpus` and `--mem` are what the job reserves and is capped to. Defaults: `--est 10m --cpus 4 --mem 4G`, less on a small machine. The numbers above suit 16 threads and 32 GB; more CPUs than the cap or more memory than the machine can grant is an error.
 - `--long` puts the job in the long lane whatever its estimate. `--label` names it in `dibs ls`.
 - A single argument that is not a program runs through `bash -c`.
 - A `dibs run` inside a job does not queue again: it runs at once, under the outer job's license and caps.
@@ -138,8 +126,10 @@ For Claude Code, [claude-hook.py](https://raw.githubusercontent.com/graydeon/dib
 ## Limits
 
 - It only governs jobs started through `dibs run`. Other processes are invisible to it, apart from the live memory check.
-- One machine. It is not a cluster scheduler.
-- Memory is checked against what is free at the moment of the grant. Jobs granted seconds apart can together ask for more than the machine has, because the first has not allocated its share yet. Each is still held to its own `MemoryMax`.
+- **Jobs that start together can still run out of memory.** Memory is checked against what is free at the moment of the grant, and a job granted a second ago has not used its share yet. In the test machine above, four jobs that each asked for 1.8 GB and used 1.7 GB were granted two at a time; the kernel killed two of the four. For such jobs, ask for enough `--cpus` that only one fits under the cap.
+- **Ask for enough `--mem`.** A job that needs more than it asked for is slowed, and without swap it can all but stop instead of failing: four 1.3 GB jobs started with `--mem 600M` had not finished after 3 minutes.
+- A frozen job keeps its memory.
+- `--est` is taken on trust. A wrong one puts the job in the wrong lane until it overruns.
 - A job that asks for more memory than total RAM minus the reserve can never run, so it is refused with exit code 1. One that asks for more than is free right now waits until it is, and says so if that is the case when it is submitted.
 
 ## Tests
