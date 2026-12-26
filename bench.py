@@ -6,6 +6,9 @@
   bench.py memory MODE   four jobs that each fill 1.3 GB, on a 4 GB machine, beside an "editor" holding 500 MB
   bench.py all N         every mode of all three, N rounds, order rotated each round
 
+Run it in a throwaway VM, not on your own machine: it rewrites ~/.config/dibs/config.toml, restarts dibsd,
+and `memory` calls sudo to count the kernel's kills.
+
 Prints one JSON line per run. While the work runs, two small things are timed about four times a second:
   shell  `git status` in the same login session as the work (what an agent or a person in a terminal feels)
   app    a fixed piece of arithmetic in its own systemd scope (what another desktop app feels)
